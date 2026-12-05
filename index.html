@@ -1,0 +1,112 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>WVRCLIENT WARZONE</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111;color:white;font-family:Arial;overflow:hidden;touch-action:none}
+canvas{display:block;width:100vw;height:100dvh}
+#hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;font-weight:bold;text-shadow:0 2px 4px black;pointer-events:none}
+button{border:2px solid #aaa;background:#20252ddd;color:white;border-radius:50%;font-weight:bold;touch-action:none}
+#shoot{position:fixed;right:22px;bottom:35px;width:90px;height:90px;background:#a52222dd}
+#reload{position:fixed;right:125px;bottom:42px;width:65px;height:65px}
+#stick{position:fixed;left:22px;bottom:25px;width:125px;height:125px;border:2px solid #aaa8;border-radius:50%;background:#3335}
+#nub{position:absolute;width:48px;height:48px;border-radius:50%;background:#ddd9;left:36px;top:36px}
+#message{position:fixed;top:45%;width:100%;text-align:center;font-size:25px;font-weight:bold;text-shadow:0 2px 5px black;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <span>WVRCLIENT WARZONE</span>
+ <span id="stats">HP 100 | AMMO 12/12 | SCORE 0</span>
+</div>
+<div id="message">TRAINING ZONE</div>
+<div id="stick"><div id="nub"></div></div>
+<button id="shoot">FIRE</button>
+<button id="reload">RELOAD</button>
+<script>
+const c=document.getElementById("game"),ctx=c.getContext("2d");
+const stats=document.getElementById("stats"),msg=document.getElementById("message");
+let W,H,ammo=12,score=0,hp=100,reloading=false;
+let player={x:0,y:0},joy={x:0,y:0},targets=[];
+function resize(){W=c.width=innerWidth*devicePixelRatio;H=c.height=innerHeight*devicePixelRatio}
+onresize=resize;resize();
+
+function spawn(){
+ targets.push({x:(Math.random()-.5)*1.5,y:.25+Math.random()*.5,
+ size:.045+Math.random()*.025,alive:true,phase:Math.random()*6});
+}
+for(let i=0;i<7;i++)spawn();
+
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ let horizon=H*.39;
+ let sky=ctx.createLinearGradient(0,0,0,horizon);
+ sky.addColorStop(0,"#182c3c");sky.addColorStop(1,"#b27b4c");
+ ctx.fillStyle=sky;ctx.fillRect(0,0,W,horizon);
+ ctx.fillStyle="#716047";ctx.fillRect(0,horizon,W,H-horizon);
+ // distant hills
+ ctx.fillStyle="#394438";ctx.beginPath();
+ ctx.moveTo(0,horizon);ctx.lineTo(W*.2,H*.28);ctx.lineTo(W*.45,horizon);
+ ctx.lineTo(W*.7,H*.25);ctx.lineTo(W,horizon);ctx.fill();
+ // ground perspective grid
+ ctx.strokeStyle="#c6a47755";ctx.lineWidth=2;
+ for(let i=1;i<12;i++){
+  let y=horizon+(H-horizon)*i/12;
+  ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();
+ }
+ for(let i=-7;i<=7;i++){
+  ctx.beginPath();ctx.moveTo(W/2+i*W*.02,horizon);ctx.lineTo(W/2+i*W*.2,H);ctx.stroke();
+ }
+ // targets
+ for(const t of targets){
+  if(!t.alive)continue;
+  let sway=Math.sin(Date.now()/650+t.phase)*W*.025;
+  let x=W/2+(t.x-player.x)*W*.38+sway;
+  let y=horizon+(t.y)*H*.65;
+  let s=t.size*W*(.6+t.y);
+  ctx.fillStyle="#262c2b";ctx.fillRect(x-s*.45,y-s*1.4,s*.9,s*1.4);
+  ctx.fillStyle="#b8a98b";ctx.beginPath();ctx.arc(x,y-s*1.65,s*.32,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle="#b33a30";ctx.fillRect(x-s*.18,y-s*.95,s*.36,s*.22);
+  ctx.fillStyle="#111";ctx.fillRect(x-s*.55,y-s*.1,s*1.1,s*.12);
+ }
+ // reticle
+ ctx.strokeStyle="#eaffee";ctx.lineWidth=2;
+ ctx.beginPath();ctx.arc(W/2,H*.46,13*devicePixelRatio,0,Math.PI*2);
+ ctx.moveTo(W/2-22,H*.46);ctx.lineTo(W/2-7,H*.46);
+ ctx.moveTo(W/2+7,H*.46);ctx.lineTo(W/2+22,H*.46);
+ ctx.moveTo(W/2,H*.46-22);ctx.lineTo(W/2,H*.46-7);
+ ctx.moveTo(W/2,H*.46+7);ctx.lineTo(W/2,H*.46+22);ctx.stroke();
+ // stylized pistol graphic
+ ctx.save();ctx.translate(W*.72,H*.88);
+ ctx.fillStyle="#17191c";ctx.beginPath();
+ ctx.moveTo(-W*.055,-H*.015);ctx.lineTo(W*.12,-H*.015);
+ ctx.lineTo(W*.115,H*.035);ctx.lineTo(W*.025,H*.045);
+ ctx.lineTo(W*.005,H*.13);ctx.lineTo(-W*.035,H*.13);
+ ctx.lineTo(-W*.025,H*.045);ctx.lineTo(-W*.06,H*.04);ctx.closePath();ctx.fill();
+ ctx.fillStyle="#555";ctx.fillRect(-W*.05,-H*.025,W*.17,H*.012);
+ ctx.restore();
+ stats.textContent=`HP ${hp} | AMMO ${ammo}/12 | SCORE ${score}`;
+ requestAnimationFrame(draw);
+}
+draw();
+
+function shoot(){
+ if(reloading||ammo<=0)return;
+ ammo--;
+ let best=null,dist=Infinity;
+ for(const t of targets){
+  if(!t.alive)continue;
+  let x=W/2+(t.x-player.x)*W*.38+Math.sin(Date.now()/650+t.phase)*W*.025;
+  let y=horizonSafe()+t.y*H*.65;
+  let d=Math.hypot(x-W/2,y-H*.46);
+  if(d<dist){dist=d;best=t}
+ }
+ if(best&&dist<W*.13){
+  best.alive=false;score+=100;
+  msg.textContent="TARGET HIT +100";
+  set
